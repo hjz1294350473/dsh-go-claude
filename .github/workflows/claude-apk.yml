@@ -12,51 +12,43 @@ concurrency:
 
 env:
   FLUTTER_VERSION: 3.47.7
-  NODE_VERSION: 24.22.3
-  GRADLE_VERSION: 9.3.1
-  TZ: Asia/Shanghai
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4 -Dorg.gradle.internal.http.connectionTimeout=20000 -Dorg.gradle.internal.http.socketTimeout=20000"
 
 jobs:
   build:
-    name: Build Claude-themed dsh-go APK (arm64)
+    name: Build Claude APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 35
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: Verify Flutter & Android SDK ready
+        run: |
+          flutter --version
+          flutter doctor -v
+          ls -la $ANDROID_HOME/platforms/ $ANDROID_HOME/build-tools/
 
-      - name: Prepare Flutter Android project (gen-l10n, pub get)
+      - name: Prepare Flutter Android project (pub get, gen-l10n)
         working-directory: app
         run: |
           flutter config --no-analytics
-          flutter pub get --enforce-lockfile
+          flutter pub get
           python3 tool/l10n_merge.py --no-gen
           flutter gen-l10n
 
-      - name: Build release APK (side package + Claude UI, without runtime bundle)
+      - name: Build release APK (arm64, Claude UI, side package, timeout 15m)
+        timeout-minutes: 16
         run: |
           KEYSTORE="$RUNNER_TEMP/claudego.jks"
           keytool -genkeypair -v -keystore "$KEYSTORE" -storetype JKS \
@@ -71,57 +63,40 @@ jobs:
           EOF2
           export DSH_SIDE_BUILD=1
           cd app
-          flutter build apk --release --flavor arm64 --target-platform android-arm64 \
-            --build-name 2.3.3-claude --build-number 12060099 --no-shrink
-          cd ..
+          timeout 900 flutter build apk --release --flavor arm64 --target-platform android-arm64 \
+            --build-name 2.3.3-claude --build-number 12060199 --no-shrink --verbose 2>&1 | tee /tmp/build.log || true
+          ls -la build/app/outputs/flutter-apk/ || true
+          if [ ! -f build/app/outputs/flutter-apk/app-arm64-release.apk ]; then
+            echo "APK NOT PRODUCED; LAST 120 LOG LINES:"
+            tail -120 /tmp/build.log
+            exit 1
+          fi
 
-      - name: Download official runtime assets from v2.3.3 release
+      - name: Merge official v2.3.3 runtime into Claude APK and sign
         run: |
-          curl -fL --retry 3 -o official.apk \
+          curl -fL --retry 3 --connect-timeout 20 -o official.apk \
             https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.3.3/dsh-go-2.3.3-arm64.apk
-          ls -la official.apk
-          unzip -l official.apk | grep -E "assets/runtime/|lib/arm64-v8a/" | head -40
-
-      - name: Merge official runtime into Claude APK and sign
-        run: |
           python3 - <<'PY'
-          import zipfile, shutil, subprocess, os, glob
-
+          import zipfile
           src_ui = 'app/build/app/outputs/flutter-apk/app-arm64-release.apk'
-          src_off = 'official.apk'
-          out_merged = '/tmp/merged-unsigned.apk'
-
-          off = zipfile.ZipFile(src_off)
+          off = zipfile.ZipFile('official.apk')
           ui = zipfile.ZipFile(src_ui)
           ui_names = set(ui.namelist())
-
-          # Copy everything from official APK except classes*.dex, AndroidManifest.xml, resources.arsc, META-INF
-          # and entries already present in UI APK (our UI assets/resources win).
-          def want(name):
-              if name.startswith('META-INF/') or name.startswith('assets/dexopt'):
-                  return False
-              if name in ('AndroidManifest.xml', 'resources.arsc'):
-                  return False
-              if name.startswith('classes') and name.endswith('.dex'):
-                  return False
+          def want(n):
+              if n.startswith('META-INF/') or n.startswith('assets/dexopt'): return False
+              if n in ('AndroidManifest.xml', 'resources.arsc'): return False
+              if n.startswith('classes') and n.endswith('.dex'): return False
               return True
-
-          added = []
-          with zipfile.ZipFile(out_merged, 'w') as out:
-              for info in ui.infolist():
-                  out.writestr(info, ui.read(info.filename))
-              for info in off.infolist():
-                  if info.filename in ui_names or info.is_dir():
-                      continue
-                  if want(info.filename):
-                      # preserve compression type (proot .so must stay STORED & page-aligned by zipalign)
-                      out.writestr(info, off.read(info.filename), compress_type=info.compress_type)
-                      added.append(info.filename)
-          print('Merged extra entries from official APK:', len(added))
-          for a in added[:40]:
-              print('  +', a)
+          with zipfile.ZipFile('/tmp/merged-unsigned.apk', 'w') as out:
+              for i in ui.infolist(): out.writestr(i, ui.read(i.filename))
+              added = 0
+              for i in off.infolist():
+                  if i.filename in ui_names or i.is_dir(): continue
+                  if want(i.filename):
+                      out.writestr(i, off.read(i.filename), compress_type=i.compress_type)
+                      added += 1
+          print('merged extra entries:', added)
           PY
-
           ZIPALIGN=$(ls -1 ${ANDROID_HOME}/build-tools/*/zipalign | sort -V | tail -1)
           APKSIGNER=$(ls -1 ${ANDROID_HOME}/build-tools/*/apksigner | sort -V | tail -1)
           "$ZIPALIGN" -f -p 4 /tmp/merged-unsigned.apk /tmp/merged-aligned.apk
@@ -129,10 +104,10 @@ jobs:
             --ks-pass pass:claudego123 --key-pass pass:claudego123 \
             --out claude-go-final.apk /tmp/merged-aligned.apk
           "$APKSIGNER" verify --verbose claude-go-final.apk
-          aapt dump badging claude-go-final.apk | head -5
           ls -la claude-go-final.apk
 
       - name: Upload APK artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Claude-Go-official-UI
