@@ -1,0 +1,27 @@
+name: Analyze Claude UI Dart
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - name: Pub get and l10n
+        working-directory: app
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          python3 tool/l10n_merge.py --no-gen
+          flutter gen-l10n
+      - name: Analyze modified files
+        working-directory: app
+        run: |
+          dart analyze lib/ui/theme/claude_style_theme.dart lib/ui/theme/app_theme.dart lib/state/settings_state.dart lib/ui/chat/chat_header.dart lib/ui/chat/chat_screen.dart lib/ui/chat/composer.dart lib/ui/shell/sessions_drawer.dart --no-fatal-warnings --no-fatal-infos
