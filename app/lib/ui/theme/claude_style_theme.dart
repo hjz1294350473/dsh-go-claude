@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'accent.dart';
 import 'palette.dart';
+import 'semantic_colors.dart';
 import 'shapes.dart';
 import 'surfaces.dart';
 import 'typography.dart';
