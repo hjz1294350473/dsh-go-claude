@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../../desktop/platform.dart';
 import 'accent.dart';
+import 'claude_style_theme.dart';
 import 'app_icons.dart';
 import 'ink_glow.dart';
 import 'page_transitions.dart';
@@ -45,14 +46,9 @@ ThemeData buildLightTheme({
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
 }) => _build(
-  applyThemePackScheme(DshPalette.lightScheme(accent), themePack),
-  applyThemePackColors(DshColors.forAccent(Brightness.light, accent), themePack, Brightness.light),
-  applyThemePackSurfaces(
-    DshSurfaces.light(accent, blurEnabled: glassBlur),
-    themePack,
-    Brightness.light,
-    blurEnabled: glassBlur,
-  ),
+  ClaudeTokens.scheme(false),
+  ClaudeTokens.colors(false),
+  ClaudeTokens.surfaces(false, false),
   accent,
   glyphLocale,
   locale,
@@ -73,14 +69,9 @@ ThemeData buildDarkTheme({
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
 }) => _build(
-  applyThemePackScheme(DshPalette.darkScheme(accent), themePack),
-  applyThemePackColors(DshColors.forAccent(Brightness.dark, accent), themePack, Brightness.dark),
-  applyThemePackSurfaces(
-    DshSurfaces.dark(accent, blurEnabled: glassBlur),
-    themePack,
-    Brightness.dark,
-    blurEnabled: glassBlur,
-  ),
+  ClaudeTokens.scheme(true),
+  ClaudeTokens.colors(true),
+  ClaudeTokens.surfaces(true, false),
   accent,
   glyphLocale,
   locale,
@@ -172,7 +163,7 @@ ThemeData _build(
   // 弹出层(对话框、菜单)用不透明面:它们压在遮罩上,不需要也不应该透。
   final popupFill = isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest;
 
-  return ThemeData(
+  final themed = ThemeData(
     useMaterial3: true,
     adaptations: const [_SwitchAdaptation()],
     platform: themePlatformFor(Platform.operatingSystem),
@@ -564,6 +555,22 @@ ThemeData _build(
       radius: const Radius.circular(999),
       thickness: const WidgetStatePropertyAll(4),
       crossAxisMargin: 2,
+    ),
+  );
+  final linkColor = isDark ? ClaudeTokens.linkDark : ClaudeTokens.linkLight;
+  return themed.copyWith(
+    textButtonTheme: TextButtonThemeData(
+      style: themed.textButtonTheme.style?.copyWith(
+        foregroundColor: WidgetStatePropertyAll(linkColor),
+      ),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: ClaudeTokens.accent,
+      unselectedLabelColor: themed.colorScheme.onSurfaceVariant,
+      indicatorColor: ClaudeTokens.accent,
+      dividerColor: themed.colorScheme.outlineVariant.withValues(alpha: 0.4),
+      labelStyle: textTheme.titleSmall,
+      unselectedLabelStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w400),
     ),
   );
 }

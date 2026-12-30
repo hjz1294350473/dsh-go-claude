@@ -764,34 +764,62 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 child: sendKey,
               ),
             ];
-            final row = _ComposerRows(
-              open: _open,
-              onRestWidthChanged: _onRestWidthChanged,
-              // A new line grows the glass here: opening is its own motion, with no
-              // second one chasing it.
-              text: SmoothSize(
-                duration: AppMotion.of(context, AppMotion.quick),
-                curve: AppMotion.std,
-                alignment: Alignment.bottomCenter,
-                child: field,
-              ),
-              leading: leadingKey ?? const SizedBox.shrink(),
-              footer: dictating || footer == null
-                  ? const SizedBox.shrink()
-                  : FadeTransition(
-                      opacity: _footerFade,
-                      child: Listener(
-                        behavior: HitTestBehavior.translucent,
-                        onPointerDown: (_) => _clearHiddenKeyboardFocus(),
+            final isDark = theme.brightness == Brightness.dark;
+            // Claude Code style: standalone input card on top, controls row outside below it.
+            final boxContent = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                  child: field,
+                ),
+                if (widget.tray != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                    child: ClosingTrayChild(widget.tray),
+                  ),
+              ],
+            );
+            final bottomControls = Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
+              child: Row(
+                children: [
+                  // Leading + button
+                  if (!dictating && leadingKey != null) leadingKey,
+                  const SizedBox(width: 6),
+                  // Model pill (if present)
+                  if (!dictating && footer != null)
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
                         child: footer,
                       ),
-                    ),
-              // Exactly a key tall, whatever sits beside the key: the row's height is
-              // what keeps the gaps around it even.
-              trailing: SizedBox(
-                height: _keySize,
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                    )
+                  else
+                    const Spacer(),
+                  // Actions (context ring / accessory + mic/send key)
+                  SizedBox(
+                    height: _keySize,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                  ),
+                ],
               ),
+            );
+            final combinedClaudeLayout = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF141414) : theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: isDark ? const Color(0xFF2A2A2A) : theme.colorScheme.outlineVariant, width: 1),
+                  ),
+                  child: boxContent,
+                ),
+                bottomControls,
+              ],
             );
             if (widget.modeLabel case final label?) _lastModeLabel = label;
             // The tray unfolds above the text and folds away again: the
@@ -800,26 +828,15 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ExpandReveal(
-                  open: widget.modeLabel != null,
-                  child: _lastModeLabel == null
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, _keyGap),
-                          child: Text(
-                            _lastModeLabel!,
-                            style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                          ),
-                        ),
-                ),
-                ExpandReveal(
-                  open: widget.tray != null,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, _keyGap),
-                    child: ClosingTrayChild(widget.tray),
+                if (widget.modeLabel != null && _lastModeLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, 4),
+                    child: Text(
+                      _lastModeLabel!,
+                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
                   ),
-                ),
-                row,
+                combinedClaudeLayout,
               ],
             );
             final padded = Padding(
@@ -876,50 +893,7 @@ class _ComposerGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final open = this.open;
-    final themeStyle = DshThemeStyle.of(context);
-    final closedRadius = themeStyle.pack == null
-        ? AppShape.radiusXl
-        : BorderRadius.all(Radius.circular(themeStyle.composerRadius));
-    final openedRadius = themeStyle.pack == null ? _opened : themeStyle.scaledBorderRadius(AppShape.lg);
-    final scheme = Theme.of(context).colorScheme;
-    final GlassStyle? variantStyle = switch (themeStyle.components.composerStyle) {
-      ThemeComposerStyle.floatingGlass => null,
-      ThemeComposerStyle.solidPaper => GlassStyle(
-        fill: scheme.surfaceContainerLowest,
-        fallbackFill: scheme.surfaceContainerLowest,
-        hairline: scheme.outlineVariant,
-        hairlineWidth: themeStyle.borderWidth.clamp(0.5, 2.5),
-        rim: Colors.transparent,
-      ),
-      ThemeComposerStyle.outlined => GlassStyle(
-        fill: scheme.surface.withValues(alpha: 0.92),
-        fallbackFill: scheme.surface,
-        hairline: scheme.outline,
-        hairlineWidth: themeStyle.borderWidth.clamp(1.0, 2.5),
-        rim: Colors.transparent,
-      ),
-    };
-    final fill = themeStyle.composerFill;
-    final border = themeStyle.composerBorder;
-    final overrideStyle = fill == null && border == null
-        ? variantStyle
-        : (variantStyle ?? DshSurfaces.of(context).chrome).copyWith(
-            fill: fill,
-            // Without blur the fill has to be opaque: flattened onto the page.
-            fallbackFill: fill == null ? null : Color.alphaBlend(fill, scheme.surface),
-            hairline: border,
-          );
-    return AnimatedBuilder(
-      animation: open,
-      builder: (context, child) => GlassSurface(
-        tier: GlassTier.chrome,
-        style: overrideStyle,
-        borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value),
-        child: child,
-      ),
-      child: child,
-    );
+    return child;
   }
 }
 

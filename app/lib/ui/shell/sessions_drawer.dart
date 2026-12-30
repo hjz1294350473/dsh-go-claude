@@ -189,10 +189,30 @@ class SessionsDrawer extends ConsumerWidget {
                     children: [
                       // On a narrow drawer with large text the lockup gives
                       // way a little rather than the keys.
-                      const Expanded(
+                      Expanded(
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: FittedBox(fit: BoxFit.scaleDown, child: DrawerTopLine()),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('✳', style: TextStyle(fontSize: 28, color: Theme.of(context).colorScheme.primary)),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Claude',
+                                  style: TextStyle(
+                                    fontFamily: 'serif',
+                                    fontFamilyFallback: const ['Noto Serif', 'Georgia', 'serif'],
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w600,
+                                    color: Theme.of(context).colorScheme.onSurface,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       // 模式 (网页界面 is in it), quietly: the one solid element stays 新对话.

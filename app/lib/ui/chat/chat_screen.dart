@@ -2201,7 +2201,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final headerHeight = ChatChrome.headerHeightOf(context, typing: typing);
 
     Widget backdrop(Widget child) {
-      final framed = widget.backdrop ? WallpaperBackdrop(child: child) : child;
+      final framed = ColoredBox(color: Theme.of(context).colorScheme.surface, child: child);
       return _toTop == null ? framed : PrimaryScrollController(controller: _toTop, child: framed);
     }
 
@@ -2209,7 +2209,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       value: dshSystemOverlay(Theme.of(context).brightness),
       child: backdrop(
         Scaffold(
-          backgroundColor: Colors.transparent,
+          backgroundColor: Theme.of(context).colorScheme.surface,
           resizeToAvoidBottomInset: true,
           // The pet stands over the page on the capsules above the
           // composer (they report themselves with PetPerch).
@@ -2324,38 +2324,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         ),
                       ),
                 pluginOverlay: _ZeroInsetPluginOverlay(sessionId: sessionId),
-                header: ChatHeader(
-                  scrolledUnder: sessionId == null ? null : _edges.scrolledUnder,
+                header: _ClaudeHeaderWithTabs(
                   title: title,
                   status: status,
                   sessionStatus: local ? null : sessionStatus,
                   detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
                   sessionId: sessionId,
-                  backend: 'dsh',
                   onOpenDrawer: widget.onOpenDrawer,
                   back: widget.back,
+                  onTitleTap: sessionId == null ? null : () => SessionDetailPage.open(context, sessionId, toggle: true),
                   onNewChat: sessionId == null || isChild || widget.back != null
                       ? null
                       : () {
                           Feel.tick();
                           ref.read(currentSessionProvider.notifier).select(null);
                         },
-                  onCall: isChild || isDesktop ? null : _callFromHeader,
-                  // The title pill opens the whole session's details (on a
-                  // wide window it folds and unfolds the panel beside us).
-                  onTitleTap: sessionId == null ? null : () => SessionDetailPage.open(context, sessionId, toggle: true),
-                  // A phone's conversation has no room for it beside its title: the
-                  // model is shown and picked at the composer's foot while typing.
-                  // A new chat's title is only 「新对话」, so the model takes the
-                  // header's right like on a wide window — picked before typing,
-                  // once there is an engine to send to.
-                  trailing: narrow && (sessionId != null || !connected)
-                      ? null
-                      : ModelChip(
-                          selection: sessionId == null ? pendingModel : chat?.model,
-                          onSelected: _modelTarget(),
-                          grouped: true,
-                        ),
+                  onOpenTrace: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId!),
+                  onOpenMore: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId!),
                 ),
                 palette: ListenableBuilder(
                   listenable: Listenable.merge([_slashDraft, _mentions]),
@@ -2914,4 +2899,99 @@ class _SendToolbarIntent {
   final String text;
   final List<DraftAttachment> drafts;
   final String? quote;
+}
+
+
+/// Claude Code style header wrapper: original ChatHeader on top + centered 对话 / 轨迹 / ··· tab bar.
+class _ClaudeHeaderWithTabs extends StatelessWidget {
+  const _ClaudeHeaderWithTabs({
+    required this.title,
+    required this.status,
+    this.sessionStatus,
+    this.detail,
+    required this.sessionId,
+    required this.onOpenDrawer,
+    required this.back,
+    required this.onTitleTap,
+    required this.onNewChat,
+    required this.onOpenTrace,
+    required this.onOpenMore,
+  });
+
+  final String title;
+  final HeaderStatus status;
+  final HeaderStatus? sessionStatus;
+  final String? detail;
+  final String? sessionId;
+  final VoidCallback? onOpenDrawer;
+  final Widget? back;
+  final VoidCallback? onTitleTap;
+  final VoidCallback? onNewChat;
+  final VoidCallback onOpenTrace;
+  final VoidCallback onOpenMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).colorScheme.surface;
+    final border = Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.45);
+    return Container(
+      color: bg,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ChatHeader(
+            title: title,
+            status: status,
+            sessionStatus: sessionStatus,
+            detail: detail,
+            sessionId: sessionId,
+            onOpenDrawer: onOpenDrawer,
+            back: back,
+            onTitleTap: onTitleTap,
+            onNewChat: null,
+            onCall: null,
+          ),
+          Container(
+            height: 34,
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border(bottom: BorderSide(color: border, width: 0.5)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _tab(context, '对话', true, null),
+                const SizedBox(width: 28),
+                _tab(context, '轨迹', false, onOpenTrace),
+                const SizedBox(width: 28),
+                _tab(context, '···', false, onOpenMore),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tab(BuildContext context, String label, bool active, VoidCallback? onTap) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: active ? accent : Colors.transparent, width: 2)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+            color: active ? accent : const Color(0xFF9C9395),
+          ),
+        ),
+      ),
+    );
+  }
 }

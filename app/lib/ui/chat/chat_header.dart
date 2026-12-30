@@ -159,7 +159,15 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
     final themeStyle = DshThemeStyle.of(context);
-    final headerButtonStyle = themeStyle.headerGlass(colors);
+    final headerButtonStyle = GlassStyle(
+      fill: Colors.transparent,
+      fallbackFill: Colors.transparent,
+      hairline: Colors.transparent,
+      rim: Colors.transparent,
+      blurSigma: 0,
+      hairlineWidth: 0,
+      shadows: const [],
+    );
     final top = MediaQuery.paddingOf(context).top;
     final barHeight = ChatHeader.barHeightOf(context);
     final pillHeight = ChatHeader.pillHeightOf(context);
@@ -297,47 +305,9 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
-                                    _ChatHeaderTitle(widget.title, style: titleStyle, parent: widget.dshSession),
-                                    _StatusLine(
-                                      status: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          StatusDot(tone: widget.status.tone, size: _dot),
-                                          const SizedBox(width: _dotGap),
-                                          Flexible(
-                                            child: _StatusLabel(
-                                              status: widget.status,
-                                              style: statusStyle?.copyWith(
-                                                color: widget.status.tone == StatusTone.warn
-                                                    ? dsh.warning
-                                                    : dsh.textTertiary,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      detail: switch ((widget.sessionStatus, widget.detail)) {
-                                        (final session?, _) => _StatusLabel(
-                                          status: session,
-                                          prefix: ' · ',
-                                          style: statusStyle?.copyWith(
-                                            color: session.tone == StatusTone.warn ? dsh.warning : dsh.textTertiary,
-                                          ),
-                                        ),
-                                        (_, final detail?) => FluidTextSwap(
-                                          value: detail,
-                                          child: Text(
-                                            ' · $detail',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: statusStyle?.copyWith(color: dsh.textTertiary),
-                                          ),
-                                        ),
-                                        _ => const SizedBox.shrink(),
-                                      },
-                                    ),
+                                    Center(child: _ChatHeaderTitle(widget.title, style: titleStyle?.copyWith(color: colors.onSurface), parent: widget.dshSession)),
                                   ],
                                 ),
                               ),
