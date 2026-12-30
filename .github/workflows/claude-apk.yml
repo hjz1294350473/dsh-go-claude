@@ -20,7 +20,7 @@ jobs:
   build:
     name: Build Claude-themed dsh-go APK (arm64)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -48,16 +48,6 @@ jobs:
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk/* || true
-          df -h
-
-      - name: Build arm64 bundled runtime
-        run: |
-          runtime/build-runtime.sh arm64-v8a
-          python3 -I tooling/check_runtime_bundle.py arm64
-
       - name: Prepare Flutter Android project (gen-l10n, pub get)
         working-directory: app
         run: |
@@ -66,7 +56,7 @@ jobs:
           python3 tool/l10n_merge.py --no-gen
           flutter gen-l10n
 
-      - name: Build signed release APK (side package + Claude UI)
+      - name: Build release APK (side package + Claude UI, without runtime bundle)
         run: |
           KEYSTORE="$RUNNER_TEMP/claudego.jks"
           keytool -genkeypair -v -keystore "$KEYSTORE" -storetype JKS \
@@ -79,11 +69,72 @@ jobs:
           keyAlias=claudego
           keyPassword=claudego123
           EOF2
-          tooling/build-apk.sh --release --no-companion --side --keep-daemon -f arm64
+          export DSH_SIDE_BUILD=1
+          cd app
+          flutter build apk --release --flavor arm64 --target-platform android-arm64 \
+            --build-name 2.3.3-claude --build-number 12060099 --no-shrink
+          cd ..
+
+      - name: Download official runtime assets from v2.3.3 release
+        run: |
+          curl -fL --retry 3 -o official.apk \
+            https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.3.3/dsh-go-2.3.3-arm64.apk
+          ls -la official.apk
+          unzip -l official.apk | grep -E "assets/runtime/|lib/arm64-v8a/" | head -40
+
+      - name: Merge official runtime into Claude APK and sign
+        run: |
+          python3 - <<'PY'
+          import zipfile, shutil, subprocess, os, glob
+
+          src_ui = 'app/build/app/outputs/flutter-apk/app-arm64-release.apk'
+          src_off = 'official.apk'
+          out_merged = '/tmp/merged-unsigned.apk'
+
+          off = zipfile.ZipFile(src_off)
+          ui = zipfile.ZipFile(src_ui)
+          ui_names = set(ui.namelist())
+
+          # Copy everything from official APK except classes*.dex, AndroidManifest.xml, resources.arsc, META-INF
+          # and entries already present in UI APK (our UI assets/resources win).
+          def want(name):
+              if name.startswith('META-INF/') or name.startswith('assets/dexopt'):
+                  return False
+              if name in ('AndroidManifest.xml', 'resources.arsc'):
+                  return False
+              if name.startswith('classes') and name.endswith('.dex'):
+                  return False
+              return True
+
+          added = []
+          with zipfile.ZipFile(out_merged, 'w') as out:
+              for info in ui.infolist():
+                  out.writestr(info, ui.read(info.filename))
+              for info in off.infolist():
+                  if info.filename in ui_names or info.is_dir():
+                      continue
+                  if want(info.filename):
+                      # preserve compression type (proot .so must stay STORED & page-aligned by zipalign)
+                      out.writestr(info, off.read(info.filename), compress_type=info.compress_type)
+                      added.append(info.filename)
+          print('Merged extra entries from official APK:', len(added))
+          for a in added[:40]:
+              print('  +', a)
+          PY
+
+          ZIPALIGN=$(ls -1 ${ANDROID_HOME}/build-tools/*/zipalign | sort -V | tail -1)
+          APKSIGNER=$(ls -1 ${ANDROID_HOME}/build-tools/*/apksigner | sort -V | tail -1)
+          "$ZIPALIGN" -f -p 4 /tmp/merged-unsigned.apk /tmp/merged-aligned.apk
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/claudego.jks" --ks-key-alias claudego \
+            --ks-pass pass:claudego123 --key-pass pass:claudego123 \
+            --out claude-go-final.apk /tmp/merged-aligned.apk
+          "$APKSIGNER" verify --verbose claude-go-final.apk
+          aapt dump badging claude-go-final.apk | head -5
+          ls -la claude-go-final.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Claude-Go-official-UI
-          path: app/build/app/outputs/flutter-apk/*.apk
+          path: claude-go-final.apk
           retention-days: 14
