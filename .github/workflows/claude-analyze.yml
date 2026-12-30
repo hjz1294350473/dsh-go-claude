@@ -24,4 +24,4 @@ jobs:
       - name: Analyze modified files
         working-directory: app
         run: |
-          dart analyze lib/ui/theme/claude_style_theme.dart lib/ui/theme/app_theme.dart lib/state/settings_state.dart lib/ui/chat/chat_header.dart lib/ui/chat/chat_screen.dart lib/ui/chat/composer.dart lib/ui/shell/sessions_drawer.dart --no-fatal-warnings --no-fatal-infos
+          dart analyze lib/ui/theme/claude_style_theme.dart lib/ui/theme/app_theme.dart lib/state/settings_state.dart lib/ui/chat/chat_header.dart lib/ui/chat/chat_screen.dart lib/ui/chat/composer.dart lib/ui/shell/sessions_drawer.dart
