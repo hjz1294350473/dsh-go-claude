@@ -2924,7 +2924,7 @@ class _ClaudeHeaderWithTabs extends StatelessWidget {
   final String? detail;
   final String? sessionId;
   final VoidCallback? onOpenDrawer;
-  final Widget? back;
+  final HeaderBack? back;
   final VoidCallback? onTitleTap;
   final VoidCallback? onNewChat;
   final VoidCallback onOpenTrace;
