@@ -680,7 +680,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     style: textStyle,
                     cursorColor: theme.colorScheme.primary,
                     decoration: InputDecoration(
-                      hintText: fullscreen ? l10n.chatComposerHint : hint,
+                      hintText: fullscreen ? l10n.chatComposerHint : (widget.placeholder == null && !widget.running && !widget.waiting && widget.connected && widget.sessionReady ? '输入 / 以使用命令' : hint),
                       hintMaxLines: 1,
                       hintStyle: theme.textTheme.bodyLarge?.copyWith(
                         fontSize: _fontSize,
@@ -764,85 +764,38 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 child: sendKey,
               ),
             ];
-            final isDark = theme.brightness == Brightness.dark;
-            // Claude Code style: standalone input card on top, controls row outside below it.
-            final boxContent = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-                  child: field,
-                ),
-                if (widget.tray != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                    child: ClosingTrayChild(widget.tray),
-                  ),
-              ],
-            );
-            final bottomControls = Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
-              child: Row(
+            // Claude Code style standalone input card only (controls row is rendered by ChatScreen below).
+            final inputCard = DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.brightness == Brightness.dark ? const Color(0xFF141414) : theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: theme.brightness == Brightness.dark ? const Color(0xFF2A2A2A) : theme.colorScheme.outlineVariant, width: 1),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Leading + button
-                  if (!dictating && leadingKey != null) leadingKey,
-                  const SizedBox(width: 6),
-                  // Model pill (if present)
-                  if (!dictating && footer != null)
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: footer,
+                  if (widget.modeLabel != null && _lastModeLabel != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Text(
+                        _lastModeLabel!,
+                        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
-                    )
-                  else
-                    const Spacer(),
-                  // Actions (context ring / accessory + mic/send key)
-                  SizedBox(
-                    height: _keySize,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                    child: field,
                   ),
+                  if (widget.tray != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                      child: ClosingTrayChild(widget.tray),
+                    ),
                 ],
               ),
             );
-            final combinedClaudeLayout = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF141414) : theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isDark ? const Color(0xFF2A2A2A) : theme.colorScheme.outlineVariant, width: 1),
-                  ),
-                  child: boxContent,
-                ),
-                bottomControls,
-              ],
-            );
-            if (widget.modeLabel case final label?) _lastModeLabel = label;
-            // The tray unfolds above the text and folds away again: the
-            // glass grows and shrinks, the text row never jumps.
-            final content = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.modeLabel != null && _lastModeLabel != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, 4),
-                    child: Text(
-                      _lastModeLabel!,
-                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ),
-                combinedClaudeLayout,
-              ],
-            );
-            final padded = Padding(
-              padding: EdgeInsets.fromLTRB(leading == null ? 18 : _keyGap, _keyGap, _keyGap, _keyGap),
-              child: content,
-            );
+            final padded = inputCard;
             final closedBeamRadius = themeStyle.pack == null ? AppShape.xl : themeStyle.composerRadius;
             final openedBeamRadius = themeStyle.pack == null ? AppShape.lg : themeStyle.scaleRadius(AppShape.lg);
             Widget buildVoiceBeam(double radius) => VoiceBeam(

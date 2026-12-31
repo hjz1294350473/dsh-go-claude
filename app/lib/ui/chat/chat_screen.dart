@@ -72,6 +72,7 @@ import '../common/ui_trace.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
 import '../features/all_features_page.dart';
+import '../features/feature_format.dart' show permissionName;
 import '../features/session_export_page.dart';
 import '../onboarding/local_install.dart';
 import '../pets/pet_perch.dart';
@@ -2339,8 +2340,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           Feel.tick();
                           ref.read(currentSessionProvider.notifier).select(null);
                         },
-                  onOpenTrace: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId!),
-                  onOpenMore: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId!),
+                  onOpenTrace: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId),
+                  onOpenMore: sessionId == null ? () {} : () => SessionDetailPage.open(context, sessionId),
                 ),
                 palette: ListenableBuilder(
                   listenable: Listenable.merge([_slashDraft, _mentions]),
@@ -2582,20 +2583,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           connected &&
                           (chat?.running ?? false) &&
                           AppMotion.dynamicToolbar(context),
-                      child: ExpandableToolbar(
-                        expanded:
-                            _sendToolbar != null &&
-                            connected &&
-                            (chat?.running ?? false) &&
-                            AppMotion.dynamicToolbar(context),
-                        expandUpward: true,
-                        gap: 8,
-                        tapGroupId: _composerGroup,
-                        decoratePanel: false,
-                        deferEscapeToFocus: _focus,
-                        onDismiss: _dismissSendToolbar,
-                        panel: SendModeToolbar(onPick: _pickSendToolbarMode, onDictate: _dictateMore),
-                        bar: Composer(
+child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                                               bar: Composer(
                           // Same-host reconnects must not detach an active hold or its editor.
                           key: ValueKey((host, sessionId)),
                           fullscreen: _fullscreenDraft,
@@ -2646,21 +2638,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
                           onStop: _stop,
                           hasAttachments: _drafts.isNotEmpty,
-                          leading: TextFieldTapRegion(
-                            groupId: _composerGroup,
-                            child: AttachButton(
-                              onPressed: connected ? _attach : null,
-                              onExpand: _creating == null && _syncWait == null ? () => _setDraftEditor(true) : null,
-                              contextFraction: contextFraction,
-                            ),
-                          ),
+                          leading: null,
                           keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                          footer: viewport.composerOpens && !isChild
-                              ? ComposerModelPill(
-                                  selection: sessionId == null ? pendingModel : chat?.model,
-                                  onSelected: _modelTarget(),
-                                )
-                              : null,
+                          footer: null,
                           tray: ComposerTrayStack.maybe(
                             quote: switch (quote) {
                               final quote? => QuoteChip(
@@ -2681,7 +2661,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   ),
                           ),
                         ),
-                      ),
+                            _ClaudeBottomBar(
+                              sessionId: sessionId,
+                              connected: connected,
+                              running: chat?.running ?? false,
+                              busy: _creating != null || _syncWait != null,
+                              stopping: chat?.stopping ?? false,
+                              sessionReady: chat?.controlReady ?? true,
+                              contextFraction: contextFraction,
+                              model: sessionId == null ? pendingModel : chat?.model,
+                              onModelSelected: _modelTarget(),
+                              voice: _voice,
+                              controller: _input,
+                              onAttach: connected ? _attach : null,
+                              onSend: _send,
+                              onStop: _stop,
+                            ),
+                          ],
+                        ),
                     ),
                 ],
               ),
@@ -2901,7 +2898,6 @@ class _SendToolbarIntent {
   final String? quote;
 }
 
-
 /// Claude Code style header wrapper: original ChatHeader on top + centered 对话 / 轨迹 / ··· tab bar.
 class _ClaudeHeaderWithTabs extends StatelessWidget {
   const _ClaudeHeaderWithTabs({
@@ -2994,4 +2990,252 @@ class _ClaudeHeaderWithTabs extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bottom row outside the input box matching Claude Code reference:
+/// 「完全权限 ›」 ＋   模型名 [Max]   ◑(上下文圆饼)  🎙(麦克风/发送)
+class _ClaudeBottomBar extends ConsumerStatefulWidget {
+  const _ClaudeBottomBar({
+    required this.sessionId,
+    required this.connected,
+    required this.running,
+    required this.busy,
+    required this.stopping,
+    required this.sessionReady,
+    required this.contextFraction,
+    required this.model,
+    required this.onModelSelected,
+    required this.voice,
+    required this.controller,
+    required this.onAttach,
+    required this.onSend,
+    required this.onStop,
+  });
+
+  final String? sessionId;
+  final bool connected;
+  final bool running;
+  final bool busy;
+  final bool stopping;
+  final bool sessionReady;
+  final double? contextFraction;
+  final ModelSelection? model;
+  final ValueChanged<ModelSelection> onModelSelected;
+  final VoiceInputController? voice;
+  final TextEditingController controller;
+  final VoidCallback? onAttach;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+
+  @override
+  ConsumerState<_ClaudeBottomBar> createState() => _ClaudeBottomBarState();
+}
+
+class _ClaudeBottomBarState extends ConsumerState<_ClaudeBottomBar> {
+  bool _listening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_refresh);
+    widget.voice?.addListener(_refresh);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ClaudeBottomBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
+    }
+    if (oldWidget.voice != widget.voice) {
+      oldWidget.voice?.removeListener(_refresh);
+      widget.voice?.addListener(_refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_refresh);
+    widget.voice?.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() => _listening = widget.voice?.phase == VoicePhase.listening || widget.voice?.phase == VoicePhase.transcribing);
+  }
+
+  void _openPermission() {
+    final sid = widget.sessionId;
+    if (sid != null) unawaited(showPermissionSheet(context, sid));
+  }
+
+  void _openModel() {
+    final catalog = ref.read(currentModelCatalogProvider);
+    showModelSheet(
+      context,
+      current: widget.model ?? catalog?.defaultSelection,
+      onSelected: widget.onModelSelected,
+    );
+  }
+
+  void _startVoice() {
+    final v = widget.voice;
+    if (v == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('语音输入未启用或不可用')));
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(v.start(hold: false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = const Color(0xFFD97757);
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final ink3 = const Color(0xFF9C9395);
+    final preset = widget.sessionId == null
+        ? 'danger-full-access'
+        : (ref.watch(sessionModesProvider(widget.sessionId!).select((m) => m.preset)) ?? 'danger-full-access');
+    final permText = preset == 'danger-full-access' ? '完全权限' : permissionName(preset);
+
+    final catalog = ref.watch(currentModelCatalogProvider);
+    final effSelection = widget.model ?? catalog?.defaultSelection;
+    final modelName = effSelection == null ? '选择模型' : modelShortName(effSelection, catalog);
+    final effort = effSelection?.reasoningEffort;
+    final effortText = effort == null ? 'Max' : effortLabel(effort);
+    final hasText = widget.controller.text.trim().isNotEmpty;
+    final canSend = widget.connected && widget.sessionReady && !widget.busy;
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, right: 4, top: 8, bottom: 2),
+      child: Row(
+        children: [
+          // 1. Permission plain text label
+          InkWell(
+            onTap: _openPermission,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    permText,
+                    style: TextStyle(fontSize: 13.5, color: ink, fontWeight: FontWeight.w400),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.chevron_right, size: 15, color: ink),
+                ],
+              ),
+            ),
+          ),
+          // 2. Plus icon without circle background
+          InkResponse(
+            onTap: widget.onAttach,
+            radius: 24,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(Icons.add, size: 26, color: ink),
+            ),
+          ),
+          // 3. Model name + terracotta effort (no pill background)
+          Expanded(
+            child: InkWell(
+              onTap: _openModel,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        modelName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 14, color: ink),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      effortText,
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 14, color: accent, fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 4. Context pie indicator (separate icon, terracotta pie slice)
+          Tooltip(
+            message: '上下文占用 ${(widget.contextFraction != null ? (widget.contextFraction! * 100).round() : 0)}%',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: CustomPaint(
+                size: const Size(22, 22),
+                painter: _ContextPiePainter(fraction: widget.contextFraction ?? 0),
+              ),
+            ),
+          ),
+          // 5. Line microphone (or send/stop when typing/running)
+          SizedBox(
+            width: 40,
+            height: 40,
+            child: Center(
+              child: _listening
+                  ? IconButton(
+                      icon: Icon(Icons.stop_circle_outlined, size: 24, color: accent),
+                      onPressed: widget.voice?.stop,
+                    )
+                  : (widget.running && !hasText)
+                  ? IconButton(
+                      icon: Icon(Icons.stop, size: 22, color: Colors.white),
+                      style: IconButton.styleFrom(backgroundColor: accent, padding: EdgeInsets.zero, minimumSize: const Size(36, 36)),
+                      onPressed: widget.onStop,
+                    )
+                  : hasText
+                  ? IconButton(
+                      icon: Icon(Icons.arrow_upward, size: 22, color: Colors.white),
+                      style: IconButton.styleFrom(backgroundColor: canSend ? accent : ink3, padding: EdgeInsets.zero, minimumSize: const Size(36, 36)),
+                      onPressed: canSend ? widget.onSend : null,
+                    )
+                  : IconButton(
+                      icon: Icon(Icons.mic_none_outlined, size: 26, color: ink),
+                      onPressed: _startVoice,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContextPiePainter extends CustomPainter {
+  _ContextPiePainter({required this.fraction});
+  final double fraction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2 - 1.5;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = const Color(0xFF8C8C8C);
+    final fillPie = Paint()
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xFFD97757).withValues(alpha: 0.9);
+    canvas.drawCircle(c, r, stroke);
+    final sweep = (fraction <= 0 ? 0.45 : fraction.clamp(0.05, 1.0)) * 6.28318530718;
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r - 2), -1.5707963, sweep, true, fillPie);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ContextPiePainter oldDelegate) => oldDelegate.fraction != fraction;
 }

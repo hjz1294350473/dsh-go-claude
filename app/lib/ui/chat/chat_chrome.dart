@@ -106,7 +106,7 @@ class ChatChrome extends StatelessWidget {
       ? MediaQuery.paddingOf(context).top + AppSpace.sm
       : isDesktop
       ? AppSpace.sm
-      : ChatHeader.heightOf(context);
+      : ChatHeader.heightOf(context) + 36;
 
   @override
   Widget build(BuildContext context) {

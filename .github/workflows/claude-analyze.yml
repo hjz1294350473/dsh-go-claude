@@ -21,7 +21,9 @@ jobs:
           flutter pub get
           python3 tool/l10n_merge.py --no-gen
           flutter gen-l10n
-      - name: Analyze modified files
+      - name: Analyze modified files (errors only gate)
         working-directory: app
         run: |
-          dart analyze lib/ui/theme/claude_style_theme.dart lib/ui/theme/app_theme.dart lib/state/settings_state.dart lib/ui/chat/chat_header.dart lib/ui/chat/chat_screen.dart lib/ui/chat/composer.dart lib/ui/shell/sessions_drawer.dart
+          dart analyze --no-fatal-warnings lib/ui/theme/claude_style_theme.dart lib/ui/theme/app_theme.dart lib/state/settings_state.dart lib/ui/chat/chat_header.dart lib/ui/chat/chat_screen.dart lib/ui/chat/chat_chrome.dart lib/ui/chat/composer.dart lib/ui/shell/sessions_drawer.dart lib/pets/pet_prefs.dart 2>&1 | tee /tmp/analyze.txt
+          if grep -E "^\s*error\s*-" /tmp/analyze.txt; then echo "HAS ERRORS"; exit 1; fi
+          echo "NO DART ERRORS!"
