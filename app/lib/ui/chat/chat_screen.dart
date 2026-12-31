@@ -2587,7 +2587,7 @@ child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                                               bar: Composer(
+                            Composer(
                           // Same-host reconnects must not detach an active hold or its editor.
                           key: ValueKey((host, sessionId)),
                           fullscreen: _fullscreenDraft,
