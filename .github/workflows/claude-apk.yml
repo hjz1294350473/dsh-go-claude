@@ -51,15 +51,17 @@ jobs:
         timeout-minutes: 16
         run: |
           KEYSTORE="$RUNNER_TEMP/claudego.jks"
-          keytool -genkeypair -v -keystore "$KEYSTORE" -storetype JKS \
-            -storepass claudego123 -keypass claudego123 -alias claudego \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Claude Go, OU=Custom, O=Local, C=CN"
+          base64 -d keystore/claudego.jks.base64 > "$KEYSTORE"
           cat > app/android/key.properties <<EOF2
           storeFile=$KEYSTORE
-          storePassword=claudego123
+          storePassword=ClaudeGo2026
           keyAlias=claudego
-          keyPassword=claudego123
+          keyPassword=ClaudeGo2026
+          EOF2
+          storeFile=$KEYSTORE
+          storePassword=ClaudeGo2026
+          keyAlias=claudego
+          keyPassword=ClaudeGo2026
           EOF2
           export DSH_SIDE_BUILD=1
           cd app
